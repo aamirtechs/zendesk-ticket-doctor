@@ -1,0 +1,6 @@
+ticket_id,subject,status,priority,requester_email,assignee,group,created_at,first_public_reply_at,solved_at,closed_at,reopen_count,last_agent_reply_at,last_requester_reply_at,comment_count,tags
+C-201,Refund request for order 4821,open,high,maya@acme.com,Sara Kim,Billing,2026-12-05 09:00,2026-12-05 10:15,,,0,2026-12-05 14:00,2026-12-05 13:00,4,billing;refund
+C-202,Cannot log in after password reset,open,normal,omar@beta.com,Tom Reed,Support,2026-12-05 08:00,2026-12-05 09:00,,,0,2026-12-05 11:00,,2,
+C-203,Invoice shows the wrong total,open,normal,priya@gamma.com,Ana Ruiz,Billing,2026-12-04 09:00,2026-12-04 10:00,,,0,2026-12-04 10:30,,3,
+C-204,Feature request: dark mode,open,low,dana@theta.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,
+C-205,Closed cleanly,closed,normal,nia@alpha.com,Sara Kim,Support,2026-12-01 09:00,2026-12-01 10:00,2026-12-02 09:00,2026-12-03 09:00,0,2026-12-02 09:00,2026-12-01 15:00,3,

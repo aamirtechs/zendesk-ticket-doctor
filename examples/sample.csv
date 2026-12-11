@@ -1,0 +1,32 @@
+ticket_id,subject,status,priority,requester_email,assignee,group,created_at,first_public_reply_at,solved_at,closed_at,reopen_count,last_agent_reply_at,last_requester_reply_at,comment_count,tags
+T-101,Refund request for order 4821,open,high,maya@acme.com,Sara Kim,Billing,2026-12-05 09:00,2026-12-05 10:15,,,0,2026-12-05 14:00,2026-12-05 13:00,4,billing;refund
+T-102,Cannot log in after password reset,new,normal,omar@beta.com,,Support,2026-12-05 22:00,,,,0,,,0,login
+T-103,Invoice shows the wrong total,open,normal,priya@gamma.com,Sara Kim,Billing,2026-12-05 10:00,,,,0,,,1,billing
+T-104,Solved without any agent reply,solved,normal,lena@delta.com,Tom Reed,Support,2026-12-04 09:00,,2026-12-05 11:00,,0,,,0,
+T-105,Reopened after the fix failed,open,high,james@epsilon.com,Ana Ruiz,Support,2026-11-20 09:00,2026-11-20 10:00,2026-11-22 12:00,,2,2026-11-25 09:00,2026-11-24 16:00,6,
+T-106,Waiting on the vendor for a part,pending,normal,nora@zeta.com,Sara Kim,Technical,2026-11-20 09:00,2026-11-20 11:00,,,0,2026-11-21 09:00,,3,
+T-107,Old solved ticket never closed,solved,low,chris@eta.com,Tom Reed,Billing,2026-10-01 09:00,2026-10-01 10:00,2026-10-20 09:00,,0,2026-10-20 09:00,,2,
+T-108,Ignored for over a week,open,normal,dana@theta.com,Ana Ruiz,Support,2026-11-25 09:00,,,,0,,,0,
+T-109,No requester on file,open,normal,,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 12:00,,2,
+T-110,Refund request for order 4821,open,normal,maya@acme.com,Tom Reed,Billing,2026-12-05 15:00,2026-12-05 16:00,,,0,2026-12-05 16:30,,2,billing;refund
+T-111,REFUND REQUEST FOR ORDER 4821!,open,low,maya@acme.com,Ana Ruiz,Billing,2026-12-05 18:00,2026-12-05 19:00,,,0,2026-12-05 19:30,,1,billing
+T-112,,open,normal,sam@iota.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:30,,,0,2026-12-05 11:00,,1,
+T-113,No subject,open,normal,kim@kappa.com,Tom Reed,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,
+T-114,Bad count ticket,open,normal,leo@lambda.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,abc,2026-12-05 10:30,,2,
+T-115,Future ticket,open,normal,mia@mu.com,Tom Reed,Support,2026-12-05 22:00,2026-12-06 01:00,,,0,,,2,
+T-116,Bad date ticket,open,normal,noah@nu.com,Sara Kim,Support,2026-12-05 09:00,not a date,,,0,,,2,
+T-101,Duplicate id row,open,normal,zoe@omega.com,Tom Reed,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,
+T-117,Short row,only three fields
+,No id ticket,open,normal,amy@pi.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,
+T-119,Boundary first reply exactly 4h,open,normal,ben@rho.com,Sara Kim,Support,2026-12-05 20:00,2026-12-06 00:00,,,0,2026-12-06 00:00,,1,
+T-120,Boundary first reply 4h 1m,open,normal,eve@sigma.com,Tom Reed,Support,2026-12-05 19:59,2026-12-06 00:00,,,0,2026-12-06 00:00,,1,
+T-121,Boundary pending exactly 7 days,pending,normal,fay@tau.com,Sara Kim,Technical,2026-11-29,2026-11-29 02:00,,,0,2026-11-29 02:30,,2,
+T-122,Boundary pending 8 days,pending,normal,gus@upsilon.com,Tom Reed,Technical,2026-11-28,2026-11-28 02:00,,,0,2026-11-28 02:30,,2,
+T-123,Boundary solved exactly 30 days,solved,normal,hal@phi.com,Sara Kim,Billing,2026-10-15 09:00,2026-10-15 10:00,2026-11-06,,0,2026-11-06 10:00,,2,
+T-124,Boundary solved 31 days,solved,normal,ida@chi.com,Tom Reed,Billing,2026-10-15 09:00,2026-10-15 10:00,2026-11-05,,0,2026-11-05 10:00,,2,
+T-125,Created within the reply window,new,normal,jay@psi.com,Ana Ruiz,Support,2026-12-05 22:30,,,,0,,,0,
+T-126,Where is my refund,open,normal,maya@acme.com,Sara Kim,Billing,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,billing
+T-127,Unknown status ticket,waiting,normal,kim@omega.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,
+T-128,Bad priority ticket,open,critical,leo@omega.com,Tom Reed,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,
+T-129,Closed cleanly,closed,normal,nia@alpha.com,Sara Kim,Support,2026-12-01 09:00,2026-12-01 10:00,2026-12-02 09:00,2026-12-03 09:00,0,2026-12-02 09:00,2026-12-01 15:00,3,
+T-130,On hold for the customer,on-hold,low,oli@beta.com,Tom Reed,Support,2026-12-04 09:00,2026-12-04 10:00,,,0,2026-12-04 11:00,,2,

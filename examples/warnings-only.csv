@@ -1,0 +1,4 @@
+ticket_id,subject,status,priority,requester_email,assignee,group,created_at,first_public_reply_at,solved_at,closed_at,reopen_count,last_agent_reply_at,last_requester_reply_at,comment_count,tags
+W-301,Waiting on the vendor for a part,pending,normal,ana@acme.com,Sara Kim,Technical,2026-11-20 09:00,2026-11-20 10:00,,,0,2026-11-21 09:00,,2,
+W-302,Old solved ticket never closed,solved,low,ben@beta.com,Tom Reed,Billing,2026-10-01 09:00,2026-10-01 10:00,2026-10-20 09:00,,0,2026-10-20 09:00,,2,
+W-303,Solved but no solved date,solved,normal,cara@gamma.com,Ana Ruiz,Support,2026-12-01 09:00,2026-12-01 10:00,,,0,2026-12-01 10:30,,2,
