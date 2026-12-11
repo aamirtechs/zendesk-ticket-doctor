@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zendesk Ticket Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+textarea.small{min-height:110px}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Zendesk Ticket Doctor</h1><p>Audit a Zendesk tickets CSV export for unassigned, unreplied, reopened, and stuck tickets.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the Zendesk tickets export CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a Zendesk tickets export CSV here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-first-reply">First reply hours <span class="hint">(--first-reply-hours)</span></label><input type="number" id="opt-first-reply" step="1" value="4"></div>
+<div><label for="opt-pending">Pending days <span class="hint">(--pending-days)</span></label><input type="number" id="opt-pending" step="1" value="7"></div>
+<div><label for="opt-stale">Stale days <span class="hint">(--stale-days)</span></label><input type="number" id="opt-stale" step="1" value="30"></div>
+<div><label for="opt-dup">Duplicate days <span class="hint">(--dup-days)</span></label><input type="number" id="opt-dup" step="1" value="7"></div>
+<div><label for="opt-asof">As of date <span class="hint">(--as-of, blank means now)</span></label><input type="text" id="opt-asof" value="2026-12-06" placeholder="2026-12-06"></div>
+<div><label for="opt-format">Output <span class="hint">(--json)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option></select></div>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/zendesk-ticket-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// here, and timestamps are {micro, y, mo, d, h, mi}: BigInt microseconds
+// since the epoch (the UTC instant) plus the wall-clock fields as written,
+// which is what strftime in the CLI reports.
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_STRIP_RE = new RegExp("^[" + PY_WS_CLASS + "]+|[" + PY_WS_CLASS + "]+$", "g");
+function pyStrip(s) { return String(s).replace(PY_STRIP_RE, ""); }
+function cpLen(s) { return Array.from(String(s)).length; }
+function padRightCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s += " "; n++; }
+  return s;
+}
+function padLeftCp(s, w) {
+  s = String(s);
+  var n = cpLen(s);
+  while (n < w) { s = " " + s; n++; }
+  return s;
+}
+function truncCp(s, n) { return Array.from(String(s)).slice(0, n).join(""); }
+function cmpPyStr(a, b) {
+  var aa = Array.from(String(a)), bb = Array.from(String(b));
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var ca = aa[i].codePointAt(0), cb = bb[i].codePointAt(0);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+  }
+  if (aa.length === bb.length) return 0;
+  return aa.length < bb.length ? -1 : 1;
+}
+var NON_PRINTABLE_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Zs}]/u;
+function pyIsPrintable(ch, cp) {
+  if (cp === 0x20) return true;
+  return !NON_PRINTABLE_RE.test(ch);
+}
+function hexPad(cp, w) {
+  var h = cp.toString(16);
+  while (h.length < w) h = "0" + h;
+  return h;
+}
+function pyRepr(s) {
+  // Mirrors CPython repr() of a str.
+  s = String(s);
+  var quote = "'";
+  if (s.indexOf("'") >= 0 && s.indexOf('"') < 0) quote = '"';
+  var out = quote;
+  for (const ch of s) {
+    var cp = ch.codePointAt(0);
+    if (ch === quote || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (pyIsPrintable(ch, cp)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexPad(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexPad(cp, 4);
+    else out += "\\U" + hexPad(cp, 8);
+  }
+  return out + quote;
+}
+// CSV parsing with CPython csv module semantics (lenient quoting, CR, LF or
+// CRLF row endings, quotes only special at the start of a field). A line
+// with no characters at all yields a zero-field row, like the csv module.
+function parseCsvRows(text) {
+  text = String(text).replace(/^\uFEFF/, "");
+  var rows = [], row = [], field = "";
+  var state = 0; // 0 = start of field, 1 = in field, 2 = in quoted field, 3 = quote seen in quoted field
+  var skipLF = false, touched = false;
+  function endField() { row.push(field); field = ""; }
+  function endRow() {
+    if (!touched && row.length === 0 && field === "") rows.push([]);
+    else { endField(); rows.push(row); }
+    row = []; touched = false;
+  }
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (skipLF) { skipLF = false; if (ch === "\n") continue; }
+    if (state === 2) {
+      if (ch === '"') state = 3;
+      else field += ch;
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { field += '"'; state = 2; continue; }
+      state = 1;
+    }
+    if (ch === ",") { endField(); state = 0; touched = true; continue; }
+    if (ch === "\r" || ch === "\n") {
+      endRow(); state = 0;
+      if (ch === "\r") skipLF = true;
+      continue;
+    }
+    if (state === 0 && ch === '"') { state = 2; touched = true; continue; }
+    field += ch; state = 1; touched = true;
+  }
+  if (state !== 0 || row.length > 0 || field !== "") endRow();
+  return rows;
+}
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+var MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function validDate(y, mo, d) {
+  if (y < 1 || y > 9999 || mo < 1 || mo > 12 || d < 1) return false;
+  var dim = MONTH_DAYS[mo - 1] + (mo === 2 && isLeap(y) ? 1 : 0);
+  return d <= dim;
+}
+function daysFromCivil(y, m, d) {
+  var yy = m <= 2 ? y - 1 : y;
+  var era = Math.floor(yy / 400);
+  var yoe = yy - era * 400;
+  var mp = (m + 9) % 12;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(z) {
+  z += 719468;
+  var era = Math.floor(z / 146097);
+  var doe = z - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var y = yoe + era * 400;
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var mo = mp < 10 ? mp + 3 : mp - 9;
+  return { y: mo <= 2 ? y + 1 : y, mo: mo, d: d };
+}
+function isoWeek1Monday(y) {
+  var jan4 = daysFromCivil(y, 1, 4);
+  var dow = (((jan4 + 3) % 7) + 7) % 7; // Monday = 0; epoch day 0 was a Thursday
+  return jan4 - dow;
+}
+function isoWeeksInYear(y) {
+  var jan1 = daysFromCivil(y, 1, 1);
+  var dow = (((jan1 + 3) % 7) + 7) % 7;
+  return (dow === 3 || (dow === 2 && isLeap(y))) ? 53 : 52;
+}
+function makeTs(y, mo, d, h, mi, s, micro, offsetSec) {
+  var epochSec = daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60 + s - (offsetSec || 0);
+  return { micro: BigInt(epochSec) * 1000000n + BigInt(micro), y: y, mo: mo, d: d, h: h, mi: mi };
+}
+function floorDivBig(a, b) {
+  var q = a / b;
+  if (a % b !== 0n && a < 0n) q -= 1n;
+  return q;
+}
+function daysBetween(asOf, ts) {
+  // (as_of - ts).days: timedelta days, floored.
+  return Number(floorDivBig(asOf.micro - ts.micro, 86400000000n));
+}
+function nowTs() {
+  var micro = BigInt(Date.now()) * 1000n;
+  var totalSec = floorDivBig(micro, 1000000n);
+  var days = floorDivBig(totalSec, 86400n);
+  var rem = totalSec - days * 86400n;
+  var c = civilFromDays(Number(days));
+  return { micro: micro, y: c.y, mo: c.mo, d: c.d, h: Number(rem / 3600n), mi: Number((rem % 3600n) / 60n) };
+}
+function p2(n) { return (n < 10 ? "0" : "") + n; }
+function fmtDate(ts) { return ts.y + "-" + p2(ts.mo) + "-" + p2(ts.d); }
+function fmtDateTime(ts) { return fmtDate(ts) + " " + p2(ts.h) + ":" + p2(ts.mi); }
+function parseIsoOffset(off) {
+  if (off === "") return 0;
+  var om = /^([+-])(\d{2})(?::?(\d{2}))?(?::?(\d{2}))?$/.exec(off);
+  if (!om) return null;
+  var oh = +om[2], omi = om[3] === undefined ? 0 : +om[3], osec = om[4] === undefined ? 0 : +om[4];
+  if (oh > 23 || omi > 59 || osec > 59) return null;
+  return (om[1] === "-" ? -1 : 1) * (oh * 3600 + omi * 60 + osec);
+}
+function parseIsoTime(t) {
+  var m = /^(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?(?:[.,](\d+))?(.*)$/.exec(t);
+  if (!m) return null;
+  var h = +m[1];
+  var mi = m[2] === undefined ? null : +m[2];
+  var sec = m[3] === undefined ? null : +m[3];
+  var micro = m[4] === undefined ? 0 : parseInt((m[4] + "000000").slice(0, 6), 10);
+  var rest = m[5];
+  if (mi === null && sec === null && m[4] === undefined && rest !== "" &&
+      !/^[+-]/.test(rest) && rest !== "Z" && rest !== "z") {
+    // Basic-format time: HH, HHMM or HHMMSS, then fraction or offset.
+    var bm = /^(\d{2})(\d{2})?(\d{2})?(?:[.,](\d+))?(.*)$/.exec(t);
+    if (!bm) return null;
+    h = +bm[1];
+    mi = bm[2] === undefined ? 0 : +bm[2];
+    sec = bm[3] === undefined ? 0 : +bm[3];
+    micro = bm[4] === undefined ? 0 : parseInt((bm[4] + "000000").slice(0, 6), 10);
+    rest = bm[5];
+  }
+  if (mi === null) mi = 0;
+  if (sec === null) sec = 0;
+  var offsetSec = parseIsoOffset(rest);
+  if (offsetSec === null) return null;
+  if (h > 23 || mi > 59 || sec > 59) return null;
+  return { h: h, mi: mi, s: sec, micro: micro, offsetSec: offsetSec };
+}
+function isoParse(s) {
+  // Mirrors datetime.fromisoformat on Python 3.11 and newer.
+  var m, y, mo, d, rest;
+  if ((m = /^(\d{4})-W(\d{2})-(\d)/.exec(s))) {
+    var wy = +m[1], wk = +m[2], wd = +m[3];
+    if (wk < 1 || wk > isoWeeksInYear(wy) || wd < 1 || wd > 7) return null;
+    var c = civilFromDays(isoWeek1Monday(wy) + (wk - 1) * 7 + (wd - 1));
+    y = c.y; mo = c.mo; d = c.d;
+    rest = s.slice(m[0].length);
+  } else if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    if (!validDate(y, mo, d)) return null;
+    rest = s.slice(m[0].length);
+  } else if ((m = /^(\d{4})(\d{2})(\d{2})/.exec(s))) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    if (!validDate(y, mo, d)) return null;
+    rest = s.slice(m[0].length);
+  } else return null;
+  if (rest === "") return makeTs(y, mo, d, 0, 0, 0, 0, 0);
+  var tm = parseIsoTime(rest.slice(1));
+  if (!tm) return null;
+  return makeTs(y, mo, d, tm.h, tm.mi, tm.s, tm.micro, tm.offsetSec);
+}
+var STRPTIME = [
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hms" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hms" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2})$/, kind: "ymd", time: "hm" },
+  { re: /^(\d{4})-(\d{1,2})-(\d{1,2})$/, kind: "ymd", time: "" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{1,2})$/, kind: "dmy", time: "hm" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{1,2})$/, kind: "mdy", time: "hm" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, kind: "dmy", time: "" },
+  { re: /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, kind: "mdy", time: "" }
+];
+function tryStrptime(t, spec) {
+  var m = spec.re.exec(t);
+  if (!m) return null;
+  var y, mo, d, h = 0, mi = 0, s = 0;
+  if (spec.kind === "ymd") { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if (spec.kind === "dmy") { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else { mo = +m[1]; d = +m[2]; y = +m[3]; }
+  if (spec.time === "hms") { h = +m[4]; mi = +m[5]; s = +m[6]; }
+  else if (spec.time === "hm") { h = +m[4]; mi = +m[5]; }
+  if (!validDate(y, mo, d)) return null;
+  if (h > 23 || mi > 59 || s > 59) return null;
+  return makeTs(y, mo, d, h, mi, s, 0, 0);
+}
+function parseTimestamp(text) {
+  if (text === null || text === undefined) return null;
+  var t = pyStrip(String(text));
+  if (!t) return null;
+  var cand = t;
+  if (/[Zz]$/.test(cand)) cand = cand.slice(0, -1) + "+00:00";
+  var parsed = isoParse(cand);
+  if (parsed) return parsed;
+  for (var i = 0; i < STRPTIME.length; i++) {
+    parsed = tryStrptime(cand, STRPTIME[i]);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+function parseCount(text) {
+  // Returns {value: BigInt or null, valid: bool}, mirroring parse_count.
+  if (text === null || text === undefined) return { value: null, valid: true };
+  var t = pyStrip(String(text)).split(",").join("");
+  if (t === "") return { value: null, valid: true };
+  var m = /^([+-]?)([0-9](?:_?[0-9])*)$/.exec(t);
+  if (!m) return { value: null, valid: false };
+  var v = BigInt(m[2].replace(/_/g, ""));
+  if (m[1] === "-") v = -v;
+  if (v < 0n) return { value: null, valid: false };
+  return { value: v, valid: true };
+}
+function parseSemicolonList(text) {
+  if (text === null || text === undefined) return [];
+  return String(text).split(";").map(function (item) { return pyStrip(item); })
+    .filter(function (item) { return item !== ""; });
+}
+// Pure logic port of zendesk_ticket_doctor.py. No DOM access in this
+// block. Counts and option values are BigInts; timestamps are the
+// {micro, y, mo, d, h, mi} shape from the shared helpers.
+var VALID_STATUSES = ["new", "open", "pending", "on-hold", "solved", "closed"];
+var UNRESOLVED_STATUSES = ["new", "open", "pending", "on-hold"];
+var VALID_PRIORITIES = ["low", "normal", "high", "urgent"];
+var PLACEHOLDER_SUBJECTS = ["", "nosubject", "none", "na", "untitled", "notitle"];
+function Finding(ticket, check, severity, message, line) {
+  return { ticket: ticket, check: check, severity: severity, message: message, line: line };
+}
+function findingStr(f) {
+  return f.severity.toUpperCase() + " [" + f.check + "] " + f.ticket + ": " + f.message;
+}
+var ALNUM_RE = /[\p{L}\p{N}]/u;
+function normalizeSubject(text) {
+  if (text === null || text === undefined) return "";
+  var out = "";
+  for (const ch of pyStrip(String(text)).toLowerCase()) {
+    if (ALNUM_RE.test(ch)) out += ch;
+  }
+  return out;
+}
+function isPlaceholderSubject(text) {
+  return PLACEHOLDER_SUBJECTS.indexOf(normalizeSubject(text)) >= 0;
+}
+function normalizeEmail(text) {
+  if (text === null || text === undefined) return "";
+  return pyStrip(String(text)).toLowerCase();
+}
+function normalizeStatus(text) {
+  if (text === null || text === undefined) return "";
+  var cleaned = pyStrip(String(text)).toLowerCase();
+  cleaned = cleaned.split("_").join("-").split(" ").join("-");
+  while (cleaned.indexOf("--") >= 0) cleaned = cleaned.split("--").join("-");
+  return cleaned;
+}
+function emailIsValid(email) {
+  if (email === null || email === undefined) return false;
+  var cleaned = pyStrip(String(email));
+  var at = cleaned.lastIndexOf("@");
+  if (at < 0) return false;
+  var local = cleaned.slice(0, at), domain = cleaned.slice(at + 1);
+  return local !== "" && domain !== "";
+}
+function findColumn(header, names) {
+  for (var i = 0; i < names.length; i++) {
+    if (header.indexOf(names[i]) >= 0) return names[i];
+  }
+  return null;
+}
+function parseTickets(text, asOf) {
+  var findings = [], tickets = [];
+  var rows = parseCsvRows(String(text));
+  if (!rows.length) throw new Error("<text> is empty, no header row found");
+  var header = rows[0].map(function (n) { return pyStrip(n); });
+  if (header.length) header[0] = header[0].replace(/^\uFEFF+/, "");
+  var idColumn = findColumn(header, ["ticket_id", "ticket", "id"]);
+  if (idColumn === null) {
+    throw new Error("<text> has no ticket_id column (header is: " + header.join(", ") + ")");
+  }
+  var subjectColumn = findColumn(header, ["subject", "title"]);
+  var statusColumn = findColumn(header, ["status"]);
+  var priorityColumn = findColumn(header, ["priority"]);
+  var requesterColumn = findColumn(header, ["requester_email", "requester", "requester_id", "email"]);
+  var assigneeColumn = findColumn(header, ["assignee", "assignee_name", "agent", "assignee_email"]);
+  var groupColumn = findColumn(header, ["group"]);
+  var createdColumn = findColumn(header, ["created_at", "created", "created_date"]);
+  var firstReplyColumn = findColumn(header, ["first_public_reply_at", "first_public_reply_date", "first_reply_at", "first_reply_date", "first_reply"]);
+  var solvedColumn = findColumn(header, ["solved_at", "solved", "solved_date"]);
+  var closedColumn = findColumn(header, ["closed_at", "closed", "closed_date"]);
+  var reopenColumn = findColumn(header, ["reopen_count", "reopens", "reopened_count", "reopen"]);
+  var lastAgentColumn = findColumn(header, ["last_agent_reply_at", "last_agent_reply_date", "last_agent_reply"]);
+  var lastRequesterColumn = findColumn(header, ["last_requester_reply_at", "last_requester_reply_date", "last_requester_reply"]);
+  var commentColumn = findColumn(header, ["comment_count", "comments", "comment_total"]);
+  var tagsColumn = findColumn(header, ["tags", "tag"]);
+  var seenIds = new Set();
+  for (var idx = 1; idx < rows.length; idx++) {
+    var lineNumber = idx + 1;
+    var row = rows[idx];
+    if (!row.length || row.every(function (cell) { return pyStrip(cell) === ""; })) continue;
+    if (row.length !== header.length) {
+      findings.push(Finding("row " + lineNumber, "malformed-row", "error",
+        "row has " + row.length + " fields but the header has " + header.length +
+        ", so the row was skipped", lineNumber));
+      continue;
+    }
+    var cells = new Map();
+    header.forEach(function (name, i) { cells.set(name, pyStrip(row[i])); });
+    function cell(col) { return col === null ? "" : cells.get(col); }
+    var rawId = cells.get(idColumn);
+    var ticketId = rawId || ("row " + lineNumber);
+    if (!rawId) {
+      findings.push(Finding(ticketId, "empty-ticket-id", "error",
+        "row has no ticket id, so the ticket is reported by its row number", lineNumber));
+    } else if (seenIds.has(rawId)) {
+      findings.push(Finding(ticketId, "duplicate-ticket-id", "error",
+        "ticket id appears more than once in the export, so the ticket was exported twice", lineNumber));
+    } else {
+      seenIds.add(rawId);
+    }
+    var statusRaw = cell(statusColumn);
+    var status = normalizeStatus(statusRaw);
+    var statusValid = true;
+    if (statusColumn !== null && VALID_STATUSES.indexOf(status) < 0) {
+      statusValid = false;
+      findings.push(Finding(ticketId, "invalid-status", "error",
+        "status " + pyRepr(statusRaw) + " is not one of new, open, pending, " +
+        "on-hold, solved, or closed, so the status-dependent checks were " +
+        "skipped for this ticket", lineNumber));
+    }
+    var priorityRaw = cell(priorityColumn);
+    var priority = pyStrip(priorityRaw).toLowerCase();
+    if (priorityColumn !== null && priority && VALID_PRIORITIES.indexOf(priority) < 0) {
+      findings.push(Finding(ticketId, "invalid-priority", "error",
+        "priority " + pyRepr(priorityRaw) + " is not one of low, normal, high, or urgent", lineNumber));
+    }
+    var reopenCount = null;
+    if (reopenColumn !== null) {
+      var rc = parseCount(cells.get(reopenColumn));
+      reopenCount = rc.value;
+      if (!rc.valid) {
+        findings.push(Finding(ticketId, "invalid-count", "error",
+          "reopen_count " + pyRepr(cells.get(reopenColumn)) +
+          " is not a valid non-negative whole number", lineNumber));
+      }
+    }
+    var commentCount = null;
+    if (commentColumn !== null) {
+      var cc = parseCount(cells.get(commentColumn));
+      commentCount = cc.value;
+      if (!cc.valid) {
+        findings.push(Finding(ticketId, "invalid-count", "error",
+          "comment_count " + pyRepr(cells.get(commentColumn)) +
+          " is not a valid non-negative whole number", lineNumber));
+      }
+    }
+    var record = {
+      id: ticketId,
+      subject: cell(subjectColumn),
+      has_subject_column: subjectColumn !== null,
+      status: statusValid ? status : "",
+      has_status_column: statusColumn !== null,
+      priority: priority,
+      requester_email: cell(requesterColumn),
+      has_requester_column: requesterColumn !== null,
+      assignee: cell(assigneeColumn),
+      group: cell(groupColumn),
+      reopen_count: reopenCount,
+      comment_count: commentCount,
+      tags: parseSemicolonList(cell(tagsColumn)),
+      created_at: null,
+      first_public_reply_at: null,
+      solved_at: null,
+      closed_at: null,
+      last_agent_reply_at: null,
+      last_requester_reply_at: null,
+      first_reply_blank: false,
+      first_reply_invalid: false,
+      last_agent_reply_blank: false,
+      last_agent_reply_invalid: false,
+      solved_blank: false,
+      solved_invalid: false,
+      closed_blank: false,
+      closed_invalid: false,
+      created_blank: false,
+      line: lineNumber
+    };
+    var dateFields = [
+      [createdColumn, "created_at", "created_at", "created_blank", null],
+      [firstReplyColumn, "first_public_reply_at", "first_public_reply_at", "first_reply_blank", "first_reply_invalid"],
+      [solvedColumn, "solved_at", "solved_at", "solved_blank", "solved_invalid"],
+      [closedColumn, "closed_at", "closed_at", "closed_blank", "closed_invalid"],
+      [lastAgentColumn, "last_agent_reply_at", "last_agent_reply_at", "last_agent_reply_blank", "last_agent_reply_invalid"],
+      [lastRequesterColumn, "last_requester_reply_at", "last_requester_reply_at", null, null]
+    ];
+    dateFields.forEach(function (spec) {
+      var column = spec[0], key = spec[1], label = spec[2], blankKey = spec[3], invalidKey = spec[4];
+      if (column === null) return;
+      var raw = cells.get(column);
+      if (!raw) {
+        if (blankKey !== null) record[blankKey] = true;
+        return;
+      }
+      var parsed = parseTimestamp(raw);
+      if (parsed === null) {
+        findings.push(Finding(ticketId, "invalid-timestamp", "error",
+          label + " " + pyRepr(raw) + " is not a readable date", lineNumber));
+        if (invalidKey !== null) record[invalidKey] = true;
+      } else {
+        record[key] = parsed;
+        if (parsed.micro > asOf.micro) {
+          findings.push(Finding(ticketId, "future-timestamp", "error",
+            label + " " + fmtDateTime(parsed) + " is after the as-of date " +
+            fmtDateTime(asOf), lineNumber));
+        }
+      }
+    });
+    tickets.push(record);
+  }
+  return { tickets: tickets, findings: findings };
+}
+function isFirstReplyLate(ticket, asOf, firstReplyHours) {
+  if (UNRESOLVED_STATUSES.indexOf(ticket.status) < 0) return false;
+  var limitMicro = firstReplyHours * 3600n * 1000000n;
+  if (ticket.first_public_reply_at !== null) {
+    if (ticket.created_at === null) return false;
+    return (ticket.first_public_reply_at.micro - ticket.created_at.micro) > limitMicro;
+  }
+  if (ticket.first_reply_invalid) return false;
+  if (ticket.created_at === null) return false;
+  return (asOf.micro - ticket.created_at.micro) > limitMicro;
+}
+function roundHalfEvenDiv(num, den) {
+  // round(num / den) with bankers rounding, num >= 0, BigInts.
+  var q = num / den, r = num % den, twice = r * 2n;
+  if (twice > den) return q + 1n;
+  if (twice < den) return q;
+  return q % 2n === 0n ? q : q + 1n;
+}
+function firstReplyDelayText(ticket, asOf, firstReplyHours) {
+  if (ticket.first_public_reply_at !== null) {
+    var deltaMicro = ticket.first_public_reply_at.micro - ticket.created_at.micro;
+    var minutes = roundHalfEvenDiv(deltaMicro, 60000000n);
+    var hours = minutes / 60n, mins = minutes % 60n;
+    var hourWord = hours === 1n ? "hour" : "hours";
+    var minuteWord = mins === 1n ? "minute" : "minutes";
+    var delay = mins !== 0n
+      ? hours.toString() + " " + hourWord + " " + mins.toString() + " " + minuteWord
+      : hours.toString() + " " + hourWord;
+    return "first public reply came " + delay + " after creation, past the " +
+      firstReplyHours.toString() + "-hour first-reply target";
+  }
+  return "ticket has no first public reply, so it is past the " +
+    firstReplyHours.toString() + "-hour first-reply target";
+}
+function isStuckPending(ticket, asOf, pendingDays) {
+  if (ticket.status !== "pending") return false;
+  if (ticket.created_at === null) return false;
+  return BigInt(daysBetween(asOf, ticket.created_at)) > pendingDays;
+}
+function isSolvedNotClosed(ticket, asOf, staleDays) {
+  if (ticket.status !== "solved") return false;
+  if (ticket.solved_at === null) return false;
+  return BigInt(daysBetween(asOf, ticket.solved_at)) > staleDays;
+}
+function isNoAgentReplyOpen(ticket, asOf, pendingDays) {
+  if (UNRESOLVED_STATUSES.indexOf(ticket.status) < 0) return false;
+  if (!ticket.first_reply_blank) return false;
+  if (!ticket.last_agent_reply_blank) return false;
+  if (ticket.created_at === null) return false;
+  return BigInt(daysBetween(asOf, ticket.created_at)) > pendingDays;
+}
+function audit(tickets, asOf, firstReplyHours, pendingDays, staleDays, dupDays) {
+  var findings = [];
+  tickets.forEach(function (ticket) {
+    var ticketId = ticket.id;
+    var status = ticket.status;
+    var unresolved = UNRESOLVED_STATUSES.indexOf(status) >= 0;
+    if (unresolved && !ticket.assignee) {
+      findings.push(Finding(ticketId, "no-assignee", "error",
+        "ticket has no assignee, so no one owns it", ticket.line));
+    }
+    if (isFirstReplyLate(ticket, asOf, firstReplyHours)) {
+      findings.push(Finding(ticketId, "no-first-reply", "error",
+        firstReplyDelayText(ticket, asOf, firstReplyHours), ticket.line));
+    }
+    if (status === "solved" || status === "closed") {
+      var noReply = ticket.first_reply_blank && ticket.last_agent_reply_blank;
+      if (noReply || ticket.comment_count === 0n) {
+        findings.push(Finding(ticketId, "solved-no-agent-reply", "error",
+          "ticket is " + status + " with no agent reply at all, so it was " +
+          "closed without anyone talking to the requester", ticket.line));
+      }
+    }
+    if (unresolved && ((ticket.reopen_count !== null && ticket.reopen_count > 0n) ||
+        ticket.solved_at !== null)) {
+      findings.push(Finding(ticketId, "reopened-after-solved", "error",
+        "ticket was reopened after being solved, so the first fix did not hold", ticket.line));
+    }
+    if (isStuckPending(ticket, asOf, pendingDays)) {
+      findings.push(Finding(ticketId, "stuck-pending", "warning",
+        "ticket has been pending since " + fmtDate(ticket.created_at) +
+        ", more than " + pendingDays.toString() + " days before the audit date", ticket.line));
+    }
+    if (isSolvedNotClosed(ticket, asOf, staleDays)) {
+      findings.push(Finding(ticketId, "solved-not-closed", "warning",
+        "ticket was solved " + fmtDate(ticket.solved_at) + ", more than " +
+        staleDays.toString() + " days before the audit date, and was never closed", ticket.line));
+    }
+    if (isNoAgentReplyOpen(ticket, asOf, pendingDays)) {
+      findings.push(Finding(ticketId, "no-agent-reply-open", "warning",
+        "ticket has had no agent reply since it was created " + fmtDate(ticket.created_at) +
+        ", more than " + pendingDays.toString() + " days ago", ticket.line));
+    }
+    if (ticket.has_requester_column) {
+      if (!ticket.requester_email) {
+        findings.push(Finding(ticketId, "no-requester-email", "error",
+          "ticket has no requester email, so no one can be contacted about it", ticket.line));
+      } else if (!emailIsValid(ticket.requester_email)) {
+        findings.push(Finding(ticketId, "invalid-requester-email", "error",
+          "requester email " + pyRepr(ticket.requester_email) +
+          " has no usable domain, so it cannot receive a reply", ticket.line));
+      }
+    }
+    if (ticket.has_subject_column && isPlaceholderSubject(ticket.subject)) {
+      var detail = pyStrip(ticket.subject) === ""
+        ? "ticket has an empty subject"
+        : "ticket subject " + pyRepr(ticket.subject) + " is a bare placeholder";
+      findings.push(Finding(ticketId, "empty-subject", "error",
+        detail + ", so the ticket cannot be searched or triaged by subject", ticket.line));
+    }
+    if (status === "solved" && ticket.solved_blank) {
+      findings.push(Finding(ticketId, "missing-solved-date", "warning",
+        "ticket is solved but has no solved date, so its resolution time cannot be measured", ticket.line));
+    }
+    if (status === "closed" && ticket.solved_blank) {
+      findings.push(Finding(ticketId, "missing-solved-date", "warning",
+        "ticket is closed but has no solved date, so its resolution time cannot be measured", ticket.line));
+    }
+    if (status === "closed" && ticket.closed_blank) {
+      findings.push(Finding(ticketId, "missing-closed-date", "warning",
+        "ticket is closed but has no closed date, so its close time cannot be measured", ticket.line));
+    }
+  });
+  var byKey = new Map();
+  tickets.forEach(function (ticket) {
+    var email = normalizeEmail(ticket.requester_email);
+    var subject = normalizeSubject(ticket.subject);
+    if (!email || !subject) return;
+    if (ticket.created_at === null) return;
+    var key = email + "\u0000" + subject;
+    if (!byKey.has(key)) byKey.set(key, { email: email, subject: subject, group: [] });
+    byKey.get(key).group.push(ticket);
+  });
+  var entries = Array.from(byKey.values()).sort(function (a, b) {
+    return cmpPyStr(a.email, b.email) || cmpPyStr(a.subject, b.subject);
+  });
+  entries.forEach(function (entry) {
+    var group = entry.group.slice().sort(function (a, b) {
+      if (a.created_at.micro === b.created_at.micro) return 0;
+      return a.created_at.micro < b.created_at.micro ? -1 : 1;
+    });
+    for (var i = 1; i < group.length; i++) {
+      var previous = group[i - 1], ticket = group[i];
+      var gap = daysBetween(ticket.created_at, previous.created_at);
+      if (BigInt(gap) > dupDays) continue;
+      findings.push(Finding(ticket.id, "duplicate-ticket", "error",
+        "ticket duplicates ticket " + previous.id + ": same requester (" +
+        entry.email + ") and same subject " + pyRepr(ticket.subject) +
+        " within " + dupDays.toString() +
+        " days, so the requester filed the same request twice", ticket.line));
+    }
+  });
+  return findings;
+}
+function riskLevel(score) {
+  if (score >= 20) return "HIGH";
+  if (score >= 6) return "MEDIUM";
+  return "LOW";
+}
+function countCheck(findings, check) {
+  return findings.filter(function (f) { return f.check === check; }).length;
+}
+function lineCounts(findings, line) {
+  var errors = 0, warnings = 0;
+  findings.forEach(function (f) {
+    if (f.line === line && f.severity === "error") errors++;
+    if (f.line === line && f.severity === "warning") warnings++;
+  });
+  return { errors: errors, warnings: warnings };
+}
+function summarize(tickets, findings, asOf) {
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var warnings = findings.filter(function (f) { return f.severity === "warning"; }).length;
+  var perTicket = tickets.map(function (ticket) {
+    var c = lineCounts(findings, ticket.line);
+    var score = 10 * c.errors + 3 * c.warnings;
+    return {
+      ticket: ticket.id,
+      subject: ticket.subject,
+      status: ticket.status || "unknown",
+      priority: ticket.priority || "-",
+      assignee: ticket.assignee || "(unassigned)",
+      errors: c.errors,
+      warnings: c.warnings,
+      score: score,
+      risk: riskLevel(score)
+    };
+  });
+  perTicket.sort(function (a, b) {
+    return (b.score - a.score) || cmpPyStr(a.ticket, b.ticket);
+  });
+  var statusCounts = {};
+  tickets.forEach(function (ticket) {
+    var status = ticket.status || "unknown";
+    statusCounts[status] = (statusCounts[status] || 0) + 1;
+  });
+  var openTickets = tickets.filter(function (ticket) {
+    return UNRESOLVED_STATUSES.indexOf(ticket.status) >= 0;
+  });
+  function buildTable(keyName, nameOf) {
+    var per = new Map();
+    openTickets.forEach(function (ticket) {
+      var name = nameOf(ticket);
+      if (!per.has(name)) {
+        var entry = {};
+        entry[keyName] = name;
+        entry.open = 0;
+        entry.errors = 0;
+        entry.warnings = 0;
+        per.set(name, entry);
+      }
+      var e = per.get(name);
+      e.open += 1;
+      var c = lineCounts(findings, ticket.line);
+      e.errors += c.errors;
+      e.warnings += c.warnings;
+    });
+    return Array.from(per.values()).sort(function (a, b) {
+      return (b.open - a.open) || cmpPyStr(a[keyName], b[keyName]);
+    });
+  }
+  var assigneeTable = buildTable("assignee", function (t) { return t.assignee || "(unassigned)"; });
+  var groupTable = buildTable("group", function (t) { return t.group || "(no group)"; });
+  var totalComments = 0n, totalReopens = 0n;
+  tickets.forEach(function (ticket) {
+    if (ticket.comment_count !== null) totalComments += ticket.comment_count;
+    if (ticket.reopen_count !== null) totalReopens += ticket.reopen_count;
+  });
+  return {
+    tickets: tickets.length,
+    findings: findings.length,
+    errors: errors,
+    warnings: warnings,
+    no_assignee: countCheck(findings, "no-assignee"),
+    no_first_reply: countCheck(findings, "no-first-reply"),
+    solved_no_agent_reply: countCheck(findings, "solved-no-agent-reply"),
+    reopened_after_solved: countCheck(findings, "reopened-after-solved"),
+    stuck_pending: countCheck(findings, "stuck-pending"),
+    solved_not_closed: countCheck(findings, "solved-not-closed"),
+    no_agent_reply_open: countCheck(findings, "no-agent-reply-open"),
+    no_requester_email: countCheck(findings, "no-requester-email"),
+    duplicate_tickets: countCheck(findings, "duplicate-ticket"),
+    empty_subject: countCheck(findings, "empty-subject"),
+    duplicate_ticket_ids: countCheck(findings, "duplicate-ticket-id"),
+    malformed_rows: countCheck(findings, "malformed-row"),
+    empty_ticket_ids: countCheck(findings, "empty-ticket-id"),
+    invalid_timestamps: countCheck(findings, "invalid-timestamp"),
+    future_timestamps: countCheck(findings, "future-timestamp"),
+    invalid_counts: countCheck(findings, "invalid-count"),
+    invalid_statuses: countCheck(findings, "invalid-status"),
+    invalid_priorities: countCheck(findings, "invalid-priority"),
+    invalid_requester_emails: countCheck(findings, "invalid-requester-email"),
+    missing_solved_dates: countCheck(findings, "missing-solved-date"),
+    missing_closed_dates: countCheck(findings, "missing-closed-date"),
+    total_comments: totalComments,
+    total_reopens: totalReopens,
+    open_tickets: openTickets.length,
+    status_counts: statusCounts,
+    per_ticket: perTicket,
+    per_assignee: assigneeTable,
+    per_group: groupTable,
+    busiest_assignee: assigneeTable.length ? assigneeTable[0] : null,
+    busiest_group: groupTable.length ? groupTable[0] : null
+  };
+}
+function renderText(tickets, findings, summary) {
+  var lines = findings.map(findingStr);
+  lines.push("");
+  lines.push("Tickets: " + summary.tickets + ", findings: " + summary.findings +
+    ", errors: " + summary.errors + ", warnings: " + summary.warnings);
+  lines.push("No assignee: " + summary.no_assignee +
+    ", no first reply: " + summary.no_first_reply +
+    ", solved with no agent reply: " + summary.solved_no_agent_reply +
+    ", reopened after solved: " + summary.reopened_after_solved +
+    ", stuck pending: " + summary.stuck_pending +
+    ", solved not closed: " + summary.solved_not_closed +
+    ", no agent reply open: " + summary.no_agent_reply_open +
+    ", no requester email: " + summary.no_requester_email +
+    ", duplicate tickets: " + summary.duplicate_tickets +
+    ", empty subject: " + summary.empty_subject +
+    ", duplicate ticket ids: " + summary.duplicate_ticket_ids +
+    ", malformed rows: " + summary.malformed_rows +
+    ", empty ticket ids: " + summary.empty_ticket_ids +
+    ", invalid timestamps: " + summary.invalid_timestamps +
+    ", future timestamps: " + summary.future_timestamps +
+    ", invalid counts: " + summary.invalid_counts +
+    ", invalid statuses: " + summary.invalid_statuses +
+    ", invalid priorities: " + summary.invalid_priorities +
+    ", invalid requester emails: " + summary.invalid_requester_emails +
+    ", missing solved dates: " + summary.missing_solved_dates +
+    ", missing closed dates: " + summary.missing_closed_dates);
+  lines.push("");
+  lines.push("Per-ticket health table (riskiest first):");
+  lines.push(padRightCp("ticket", 8) + " " + padRightCp("subject", 24) + " " +
+    padRightCp("status", 8) + " " + padRightCp("priority", 7) + " " +
+    padRightCp("assignee", 12) + " " + padLeftCp("errors", 6) + " " +
+    padLeftCp("warnings", 8) + " " + padLeftCp("score", 5) + " " + padRightCp("risk", 6));
+  summary.per_ticket.forEach(function (entry) {
+    lines.push(padRightCp(entry.ticket, 8) + " " + padRightCp(truncCp(entry.subject, 24), 24) + " " +
+      padRightCp(entry.status, 8) + " " + padRightCp(entry.priority, 7) + " " +
+      padRightCp(truncCp(entry.assignee, 12), 12) + " " + padLeftCp(String(entry.errors), 6) + " " +
+      padLeftCp(String(entry.warnings), 8) + " " + padLeftCp(String(entry.score), 5) + " " +
+      padRightCp(entry.risk, 6));
+  });
+  lines.push("");
+  lines.push("Open tickets per assignee:");
+  lines.push(padRightCp("assignee", 12) + " " + padLeftCp("open", 5) + " " +
+    padLeftCp("errors", 6) + " " + padLeftCp("warnings", 8));
+  summary.per_assignee.forEach(function (entry) {
+    lines.push(padRightCp(truncCp(entry.assignee, 12), 12) + " " + padLeftCp(String(entry.open), 5) +
+      " " + padLeftCp(String(entry.errors), 6) + " " + padLeftCp(String(entry.warnings), 8));
+  });
+  lines.push("");
+  lines.push("Open tickets per group:");
+  lines.push(padRightCp("group", 12) + " " + padLeftCp("open", 5) + " " +
+    padLeftCp("errors", 6) + " " + padLeftCp("warnings", 8));
+  summary.per_group.forEach(function (entry) {
+    lines.push(padRightCp(truncCp(entry.group, 12), 12) + " " + padLeftCp(String(entry.open), 5) +
+      " " + padLeftCp(String(entry.errors), 6) + " " + padLeftCp(String(entry.warnings), 8));
+  });
+  lines.push("");
+  lines.push("Ticket summary:");
+  lines.push("Open tickets: " + summary.open_tickets + " (new, open, pending, or on-hold)");
+  var statusParts = ["new", "open", "pending", "on-hold", "solved", "closed", "unknown"].map(function (status) {
+    return status + " " + (summary.status_counts[status] || 0);
+  });
+  lines.push("Status counts: " + statusParts.join(", "));
+  lines.push("Total comments across tickets: " + summary.total_comments.toString());
+  lines.push("Total reopens across tickets: " + summary.total_reopens.toString());
+  if (summary.busiest_assignee !== null) {
+    var ac = summary.busiest_assignee.open;
+    lines.push("Most loaded assignee: " + summary.busiest_assignee.assignee + " with " + ac +
+      " open " + (ac === 1 ? "ticket" : "tickets"));
+  }
+  if (summary.busiest_group !== null) {
+    var gc = summary.busiest_group.open;
+    lines.push("Busiest group: " + summary.busiest_group.group + " with " + gc +
+      " open " + (gc === 1 ? "ticket" : "tickets"));
+  }
+  if (summary.findings === 0) {
+    lines.push("");
+    lines.push("All tickets clean.");
+  }
+  return lines.join("\n") + "\n";
+}
+function renderJson(tickets, findings, summary) {
+  var report = {};
+  Object.keys(summary).forEach(function (k) { report[k] = summary[k]; });
+  report.findings = findings.map(function (f) {
+    return { ticket: f.ticket, check: f.check, severity: f.severity, message: f.message };
+  });
+  return pyJson(report, 0) + "\n";
+}
+function parseIntOptionBig(v, defValue, flagName) {
+  if (v === undefined || v === null || v === "") return defValue;
+  var t = pyStrip(String(v));
+  var m = /^([+-]?)([0-9](?:_?[0-9])*)$/.exec(t);
+  if (!m) {
+    throw new Error("argument " + flagName + ": invalid int value: " + pyRepr(String(v)));
+  }
+  var value = BigInt(m[2].replace(/_/g, ""));
+  return m[1] === "-" ? -value : value;
+}
+window.runTool = function (csvText, options) {
+  options = options || {};
+  try {
+    var firstReplyHours = parseIntOptionBig(options.firstReplyHours, 4n, "--first-reply-hours");
+    var pendingDays = parseIntOptionBig(options.pendingDays, 7n, "--pending-days");
+    var staleDays = parseIntOptionBig(options.staleDays, 30n, "--stale-days");
+    var dupDays = parseIntOptionBig(options.dupDays, 7n, "--dup-days");
+    if (firstReplyHours < 0n) return "ERROR: --first-reply-hours must be at least 0\n";
+    if (pendingDays < 0n) return "ERROR: --pending-days must be at least 0\n";
+    if (staleDays < 0n) return "ERROR: --stale-days must be at least 0\n";
+    if (dupDays < 0n) return "ERROR: --dup-days must be at least 0\n";
+    var asOf;
+    if (options.asOf === undefined || options.asOf === null || String(options.asOf) === "") {
+      asOf = nowTs();
+    } else {
+      asOf = parseTimestamp(String(options.asOf));
+      if (asOf === null) {
+        return "ERROR: --as-of " + pyRepr(String(options.asOf)) + " is not a readable date\n";
+      }
+    }
+    var parsed = parseTickets(csvText === undefined || csvText === null ? "" : String(csvText), asOf);
+    var findings = parsed.findings.concat(
+      audit(parsed.tickets, asOf, firstReplyHours, pendingDays, staleDays, dupDays));
+    var summary = summarize(parsed.tickets, findings, asOf);
+    if (options.json) return renderJson(parsed.tickets, findings, summary);
+    return renderText(parsed.tickets, findings, summary);
+  } catch (e) {
+    return "ERROR: " + e.message + "\n";
+  }
+};
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "bigint") return value.toString();
+  if (value && value.__raw !== undefined) return value.__raw;
+  if (typeof value === "number") return String(value);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  var keys = Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(value[k], ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+</script>
+<script>
+var SAMPLE = "ticket_id,subject,status,priority,requester_email,assignee,group,created_at,first_public_reply_at,solved_at,closed_at,reopen_count,last_agent_reply_at,last_requester_reply_at,comment_count,tags\nT-101,Refund request for order 4821,open,high,maya@acme.com,Sara Kim,Billing,2026-12-05 09:00,2026-12-05 10:15,,,0,2026-12-05 14:00,2026-12-05 13:00,4,billing;refund\nT-102,Cannot log in after password reset,new,normal,omar@beta.com,,Support,2026-12-05 22:00,,,,0,,,0,login\nT-103,Invoice shows the wrong total,open,normal,priya@gamma.com,Sara Kim,Billing,2026-12-05 10:00,,,,0,,,1,billing\nT-104,Solved without any agent reply,solved,normal,lena@delta.com,Tom Reed,Support,2026-12-04 09:00,,2026-12-05 11:00,,0,,,0,\nT-105,Reopened after the fix failed,open,high,james@epsilon.com,Ana Ruiz,Support,2026-11-20 09:00,2026-11-20 10:00,2026-11-22 12:00,,2,2026-11-25 09:00,2026-11-24 16:00,6,\nT-106,Waiting on the vendor for a part,pending,normal,nora@zeta.com,Sara Kim,Technical,2026-11-20 09:00,2026-11-20 11:00,,,0,2026-11-21 09:00,,3,\nT-107,Old solved ticket never closed,solved,low,chris@eta.com,Tom Reed,Billing,2026-10-01 09:00,2026-10-01 10:00,2026-10-20 09:00,,0,2026-10-20 09:00,,2,\nT-108,Ignored for over a week,open,normal,dana@theta.com,Ana Ruiz,Support,2026-11-25 09:00,,,,0,,,0,\nT-109,No requester on file,open,normal,,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 12:00,,2,\nT-110,Refund request for order 4821,open,normal,maya@acme.com,Tom Reed,Billing,2026-12-05 15:00,2026-12-05 16:00,,,0,2026-12-05 16:30,,2,billing;refund\nT-111,REFUND REQUEST FOR ORDER 4821!,open,low,maya@acme.com,Ana Ruiz,Billing,2026-12-05 18:00,2026-12-05 19:00,,,0,2026-12-05 19:30,,1,billing\nT-112,,open,normal,sam@iota.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:30,,,0,2026-12-05 11:00,,1,\nT-113,No subject,open,normal,kim@kappa.com,Tom Reed,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,\nT-114,Bad count ticket,open,normal,leo@lambda.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,abc,2026-12-05 10:30,,2,\nT-115,Future ticket,open,normal,mia@mu.com,Tom Reed,Support,2026-12-05 22:00,2026-12-06 01:00,,,0,,,2,\nT-116,Bad date ticket,open,normal,noah@nu.com,Sara Kim,Support,2026-12-05 09:00,not a date,,,0,,,2,\nT-101,Duplicate id row,open,normal,zoe@omega.com,Tom Reed,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,\nT-117,Short row,only three fields\n,No id ticket,open,normal,amy@pi.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,\nT-119,Boundary first reply exactly 4h,open,normal,ben@rho.com,Sara Kim,Support,2026-12-05 20:00,2026-12-06 00:00,,,0,2026-12-06 00:00,,1,\nT-120,Boundary first reply 4h 1m,open,normal,eve@sigma.com,Tom Reed,Support,2026-12-05 19:59,2026-12-06 00:00,,,0,2026-12-06 00:00,,1,\nT-121,Boundary pending exactly 7 days,pending,normal,fay@tau.com,Sara Kim,Technical,2026-11-29,2026-11-29 02:00,,,0,2026-11-29 02:30,,2,\nT-122,Boundary pending 8 days,pending,normal,gus@upsilon.com,Tom Reed,Technical,2026-11-28,2026-11-28 02:00,,,0,2026-11-28 02:30,,2,\nT-123,Boundary solved exactly 30 days,solved,normal,hal@phi.com,Sara Kim,Billing,2026-10-15 09:00,2026-10-15 10:00,2026-11-06,,0,2026-11-06 10:00,,2,\nT-124,Boundary solved 31 days,solved,normal,ida@chi.com,Tom Reed,Billing,2026-10-15 09:00,2026-10-15 10:00,2026-11-05,,0,2026-11-05 10:00,,2,\nT-125,Created within the reply window,new,normal,jay@psi.com,Ana Ruiz,Support,2026-12-05 22:30,,,,0,,,0,\nT-126,Where is my refund,open,normal,maya@acme.com,Sara Kim,Billing,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,billing\nT-127,Unknown status ticket,waiting,normal,kim@omega.com,Sara Kim,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,\nT-128,Bad priority ticket,open,critical,leo@omega.com,Tom Reed,Support,2026-12-05 09:00,2026-12-05 10:00,,,0,2026-12-05 10:30,,1,\nT-129,Closed cleanly,closed,normal,nia@alpha.com,Sara Kim,Support,2026-12-01 09:00,2026-12-01 10:00,2026-12-02 09:00,2026-12-03 09:00,0,2026-12-02 09:00,2026-12-01 15:00,3,\nT-130,On hold for the customer,on-hold,low,oli@beta.com,Tom Reed,Support,2026-12-04 09:00,2026-12-04 10:00,,,0,2026-12-04 11:00,,2,\n";
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var asOfEl = document.getElementById("opt-asof");
+var firstReplyEl = document.getElementById("opt-first-reply");
+var pendingEl = document.getElementById("opt-pending");
+var staleEl = document.getElementById("opt-stale");
+var dupEl = document.getElementById("opt-dup");
+var lastReport = "";
+function readFileInto(el, input) {
+  input.addEventListener("change", function (ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { el.value = String(reader.result || ""); };
+    reader.readAsText(f);
+  });
+}
+readFileInto(inputEl, document.getElementById("file"));
+function runNow() {
+  var options = {
+    firstReplyHours: firstReplyEl.value,
+    pendingDays: pendingEl.value,
+    staleDays: staleEl.value,
+    dupDays: dupEl.value,
+    asOf: asOfEl.value,
+    json: formatEl.value === "json"
+  };
+  try {
+    lastReport = window.runTool(inputEl.value, options);
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+function loadSample() {
+  inputEl.value = SAMPLE;
+  firstReplyEl.value = "4";
+  pendingEl.value = "7";
+  staleEl.value = "30";
+  dupEl.value = "7";
+  asOfEl.value = "2026-12-06";
+}
+document.getElementById("sample").addEventListener("click", function () {
+  loadSample();
+  runNow();
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = formatEl.value === "json" ? "zendesk-ticket-report.json" : "zendesk-ticket-report.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+loadSample();
+runNow();
+</script>
+</body>
+</html>
