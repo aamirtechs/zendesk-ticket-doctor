@@ -66,6 +66,7 @@ Usage:
 import argparse
 import csv
 import json
+import os
 import sys
 from datetime import datetime, timezone
 
@@ -1065,6 +1066,8 @@ def build_parser():
                         help="with --check, also exit 1 on warnings")
     parser.add_argument("--out", default=None,
                         help="write the report to a file")
+    parser.add_argument("--table-out", metavar="FILE",
+                        help="write the ranked ticket table to a CSV file")
     return parser
 
 
@@ -1107,6 +1110,28 @@ def main(argv=None):
         report = render_json(tickets, findings, summary)
     else:
         report = render_text(tickets, findings, summary)
+    if args.table_out is not None:
+        try:
+            target = os.path.realpath(args.table_out)
+            for path in (args.csv_file, args.out):
+                if path is None or path == "-":
+                    continue
+                if (os.path.normcase(target) == os.path.normcase(os.path.realpath(path))
+                        or (os.path.exists(target) and os.path.exists(path)
+                            and os.path.samefile(target, path))):
+                    print("error: --table-out needs a separate file", file=sys.stderr)
+                    return 2
+            with open(target, "w", encoding="utf-8", newline="") as handle:
+                columns = ("ticket", "subject", "status", "priority", "assignee",
+                           "errors", "warnings", "score", "risk")
+                writer = csv.writer(handle)
+                writer.writerow(columns)
+                for entry in summary["per_ticket"]:
+                    writer.writerow(entry[key] for key in columns)
+        except OSError as exc:
+            print("error: cannot write %s: %s" % (args.table_out, exc),
+                  file=sys.stderr)
+            return 2
     if args.out is not None:
         try:
             with open(args.out, "w", encoding="utf-8") as handle:

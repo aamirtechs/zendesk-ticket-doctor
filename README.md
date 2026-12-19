@@ -503,6 +503,7 @@ sample run looks like this:
 | `--check` | Exit 1 if any error is found |
 | `--strict` | With --check, also exit 1 on warnings |
 | `--out` | Write the report to a file |
+| `--table-out FILE` | Also save the ranked health table as UTF-8 CSV, with full subjects and assignee names |
 
 ## Edge cases
 
