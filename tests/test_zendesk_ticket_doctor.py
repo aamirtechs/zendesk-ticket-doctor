@@ -1,6 +1,7 @@
 """Tests for zendesk-ticket-doctor."""
 
 import contextlib
+import csv
 import io
 import json
 import os
@@ -858,6 +859,33 @@ class TestExamples(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             code = doctor.main(argv)
         return code, output.getvalue()
+
+    def test_table_out_preserves_report_and_risk_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "table.csv")
+            for name, count in (("sample.csv", 30), ("clean.csv", 5)):
+                expected = self.run_example(name)
+                result = self.run_example(name, ["--table-out", path])
+                self.assertEqual(result, expected)
+                with open(path, encoding="utf-8", newline="") as handle:
+                    header, *rows = csv.reader(handle)
+                self.assertEqual(header, ["ticket", "subject", "status", "priority",
+                                          "assignee", "errors", "warnings", "score", "risk"])
+                self.assertEqual(len(rows), count)
+                if name == "sample.csv":
+                    self.assertEqual(rows[0], ["T-108", "Ignored for over a week", "open",
+                                               "normal", "Ana Ruiz", "1", "1", "13", "MEDIUM"])
+                    self.assertEqual(rows[-1][0], "T-130")
+                    scores = [int(row[7]) for row in rows]
+                    self.assertEqual(scores, sorted(scores, reverse=True))
+
+    def test_table_out_rejects_shared_report_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "report.csv")
+            with contextlib.redirect_stderr(io.StringIO()):
+                code, _ = self.run_example("clean.csv", ["--out", path, "--table-out", path])
+            self.assertEqual(code, 2)
+            self.assertFalse(os.path.exists(path))
 
     def test_sample(self):
         code, text = self.run_example("sample.csv")
