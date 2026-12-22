@@ -753,6 +753,26 @@ class TestCli(unittest.TestCase):
             code = doctor.main(argv)
         return code, output.getvalue()
 
+    def test_summary_line_names_busiest_group(self):
+        argv = [os.path.join(EXAMPLES, "sample.csv"),
+                "--as-of", "2026-12-06"]
+        _, text = self.run_main(argv)
+        line = next(s for s in text.splitlines()
+                    if s.startswith("Tickets: "))
+        self.assertIn(", busiest group: Support with 16 open tickets",
+                      line)
+        self.assertIn("Busiest group: Support with 16 open tickets",
+                      text.splitlines())
+
+    def test_summary_line_omits_group_without_open_tickets(self):
+        tickets, findings = audit_text(row(
+            status="solved", solved_at="2026-12-05 11:00"))
+        summary = doctor.summarize(tickets, findings, AS_OF)
+        output = doctor.render_text(tickets, findings, summary)
+        line = next(s for s in output.splitlines()
+                    if s.startswith("Tickets: "))
+        self.assertNotIn("busiest group:", line)
+
     def test_check_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             bad = os.path.join(tmp, "bad.csv")
