@@ -224,7 +224,7 @@ WARNING [solved-not-closed] T-124: ticket was solved 2026-11-05, more than 30 da
 ERROR [duplicate-ticket] T-110: ticket duplicates ticket T-101: same requester (maya@acme.com) and same subject 'Refund request for order 4821' within 7 days, so the requester filed the same request twice
 ERROR [duplicate-ticket] T-111: ticket duplicates ticket T-110: same requester (maya@acme.com) and same subject 'REFUND REQUEST FOR ORDER 4821!' within 7 days, so the requester filed the same request twice
 
-Tickets: 30, findings: 24, errors: 19, warnings: 5
+Tickets: 30, findings: 24, errors: 19, warnings: 5, busiest group: Support with 16 open tickets
 No assignee: 1, no first reply: 3, solved with no agent reply: 1, reopened after solved: 1, stuck pending: 2, solved not closed: 2, no agent reply open: 1, no requester email: 1, duplicate tickets: 2, empty subject: 2, duplicate ticket ids: 1, malformed rows: 1, empty ticket ids: 1, invalid timestamps: 1, future timestamps: 1, invalid counts: 1, invalid statuses: 1, invalid priorities: 1, invalid requester emails: 0, missing solved dates: 0, missing closed dates: 0
 
 Per-ticket health table (riskiest first):
@@ -323,7 +323,7 @@ python3 zendesk_ticket_doctor.py examples/sample.csv --as-of 2026-12-06 --check
 On `examples/clean.csv`, five clean tickets, it exits 0:
 
 ```
-Tickets: 5, findings: 0, errors: 0, warnings: 0
+Tickets: 5, findings: 0, errors: 0, warnings: 0, busiest group: Billing with 2 open tickets
 No assignee: 0, no first reply: 0, solved with no agent reply: 0, reopened after solved: 0, stuck pending: 0, solved not closed: 0, no agent reply open: 0, no requester email: 0, duplicate tickets: 0, empty subject: 0, duplicate ticket ids: 0, malformed rows: 0, empty ticket ids: 0, invalid timestamps: 0, future timestamps: 0, invalid counts: 0, invalid statuses: 0, invalid priorities: 0, invalid requester emails: 0, missing solved dates: 0, missing closed dates: 0
 
 Per-ticket health table (riskiest first):
@@ -373,7 +373,7 @@ WARNING [stuck-pending] W-301: ticket has been pending since 2026-11-20, more th
 WARNING [solved-not-closed] W-302: ticket was solved 2026-10-20, more than 30 days before the audit date, and was never closed
 WARNING [missing-solved-date] W-303: ticket is solved but has no solved date, so its resolution time cannot be measured
 
-Tickets: 3, findings: 3, errors: 0, warnings: 3
+Tickets: 3, findings: 3, errors: 0, warnings: 3, busiest group: Technical with 1 open ticket
 No assignee: 0, no first reply: 0, solved with no agent reply: 0, reopened after solved: 0, stuck pending: 1, solved not closed: 1, no agent reply open: 0, no requester email: 0, duplicate tickets: 0, empty subject: 0, duplicate ticket ids: 0, malformed rows: 0, empty ticket ids: 0, invalid timestamps: 0, future timestamps: 0, invalid counts: 0, invalid statuses: 0, invalid priorities: 0, invalid requester emails: 0, missing solved dates: 1, missing closed dates: 0
 
 Per-ticket health table (riskiest first):
