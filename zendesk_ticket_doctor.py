@@ -920,9 +920,16 @@ def render_text(tickets, findings, summary):
     """Render the text report."""
     lines = [str(item) for item in findings]
     lines.append("")
-    lines.append("Tickets: %(tickets)d, findings: %(findings)d, "
-                 "errors: %(errors)d, warnings: %(warnings)d"
-                 % summary)
+    counts = ("Tickets: %(tickets)d, findings: %(findings)d, "
+              "errors: %(errors)d, warnings: %(warnings)d" % summary)
+    group = summary["busiest_group"]
+    group_detail = None
+    if group is not None and group["open"]:
+        count = group["open"]
+        word = "ticket" if count == 1 else "tickets"
+        group_detail = "%s with %d open %s" % (group["group"], count, word)
+        counts += ", busiest group: " + group_detail
+    lines.append(counts)
     lines.append("No assignee: %(no_assignee)d, no first reply: "
                  "%(no_first_reply)d, solved with no agent reply: "
                  "%(solved_no_agent_reply)d, reopened after "
@@ -997,12 +1004,8 @@ def render_text(tickets, findings, summary):
         lines.append("Most loaded assignee: %s with %d open %s"
                      % (busiest_assignee["assignee"], count,
                         word))
-    busiest_group = summary["busiest_group"]
-    if busiest_group is not None:
-        count = busiest_group["open"]
-        word = "ticket" if count == 1 else "tickets"
-        lines.append("Busiest group: %s with %d open %s"
-                     % (busiest_group["group"], count, word))
+    if group_detail is not None:
+        lines.append("Busiest group: " + group_detail)
     if summary["findings"] == 0:
         lines.append("")
         lines.append("All tickets clean.")
